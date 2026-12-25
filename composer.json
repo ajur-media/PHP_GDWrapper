@@ -10,14 +10,12 @@
         }
     ],
     "config": {
-        "optimize-autoloader": true,
-        "platform-check": false
+        "optimize-autoloader": true
     },
     "require": {
         "php": "^8.2",
-        "psr/log": "*",
-        "ext-gd": "*",
-        "ext-ffi": "*"
+        "psr/log": "^3.0",
+        "ext-gd": "*"
     },
     "autoload": {
         "psr-4": {
@@ -27,11 +25,20 @@
             "helpers.php"
         ]
     },
+    "autoload-dev": {
+        "psr-4": {
+            "AJUR\\Wrappers\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "phpunit"
+    },
     "support": {
         "source": "https://github.com/ajur-media/PHP_GDWrapper",
         "issues": "https://github.com/ajur-media/PHP_GDWrapper/issues"
     },
     "require-dev": {
+        "phpunit/phpunit": "^11.5",
         "rector/rector": "^1.2"
     }
 }

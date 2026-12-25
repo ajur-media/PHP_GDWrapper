@@ -1,3 +1,12 @@
+# 1.100.2
+
+- [R] composer: удалён неиспользуемый `ext-ffi`, `psr/log` зафиксирован как `^3.0`
+- [R] включена платформа-проверка Composer, обновлён `composer.lock`
+- [+] PHPUnit-тесты (`composer test`), `phpunit.xml.dist`
+- [+] CI GitHub Actions: PHP 8.2 / 8.3 / 8.4, линт и тесты
+- [*] README обновлён, добавлены LICENSE (MIT), Rector-конфиг для PHP 8.4
+- [*] `.gitattributes` / `.gitignore` приведены в порядок, удалён ad-hoc `test.php`
+
 # 1.100.1
 
 - [R] PHP 8.4: явные nullable-параметры (`?LoggerInterface`, `?int`)
