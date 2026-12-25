@@ -1,3 +1,31 @@
+# 2.0.0
+
+Релиз, объединяющий изменения 1.100.1–1.100.3.
+
+## Breaking changes
+
+- [R] требуется PHP `^8.2`, `psr/log` `^3.0`, `ext-gd`; удалён неиспользуемый `ext-ffi`
+- [R] удалён неиспользуемый интерфейс `GDWrapperHelpers` из `helpers.php`
+- [R] `GDWrapper::init()` объявлен как `?LoggerInterface $logger = null`: `void`
+- [R] `GDWrapper::rotate()` возвращает `GDImageInfo` целевого файла, а не исходника
+- [R] `addWaterMark()` при ошибке возвращает невалидный `GDImageInfo` (`valid=false`)
+- [R] `GDImageInfo::destroyImage()` идемпотентен и больше не бросает `GDImageException`
+- [R] `cropImage()` и `imageFillColor()` валидируют параметры и возвращают невалидный `GDImageInfo` при ошибке
+
+## Fixes
+
+- [*] `init()`: корректные значения по умолчанию (JPEG 92, WEBP 80, PNG 0), `NullLogger` при `null`
+- [*] `flip()`, `rotate()` (0/360°, возврат target), `applyImageFilter()` (`...$args`), `addWaterMark()`
+- [*] `GDImageInfo`: защита `store()`, исправления `load()`, `jpeg` в `setCompressionQuality()`
+- [*] `cropImage()`: сохранение альфа-канала PNG/GIF
+- [*] убраны deprecation float→int (PHP 8.2+) и implicit nullable (PHP 8.4)
+
+## Added
+
+- [+] PHPUnit-тесты (40 тестов, 152 assertion), `composer test`, `make test`
+- [+] CI GitHub Actions: PHP 8.2 / 8.3 / 8.4
+- [+] LICENSE (MIT), README, Rector-конфиг PHP 8.4
+
 # 1.100.3
 
 - [*] `cropImage()`: сохранение альфа-канала PNG/GIF
