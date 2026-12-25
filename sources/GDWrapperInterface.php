@@ -23,7 +23,7 @@ interface GDWrapperInterface
      *
      * @param LoggerInterface|null $logger
      */
-    public static function init(array $options = [], LoggerInterface $logger = null);
+    public static function init(array $options = [], ?LoggerInterface $logger = null): void;
 
     /**
      * CROP изображения с сохранением в файл
@@ -83,7 +83,7 @@ interface GDWrapperInterface
      * @param int|null $image_quality - качество картинки (null) означает взять из настроек класса
      * @return GDImageInfo
      */
-    public static function getFixedPicture(string $fn_source, string $fn_target, int $maxwidth, int $maxheight, int $image_quality = null):GDImageInfo;
+    public static function getFixedPicture(string $fn_source, string $fn_target, int $maxwidth, int $maxheight, ?int $image_quality = null):GDImageInfo;
 
     /**
      * Добавляет на изображение вотермарк
@@ -134,6 +134,17 @@ interface GDWrapperInterface
      * @return GDImageInfo
      */
     public static function flip(string $fn_source, int $mode, $quality = null, string $fn_target = ''):GDImageInfo;
+
+    /**
+     * Применяет фильтр изображения (imagefilter). Результат доступен через возвращенный GDImageInfo::getImageData();
+     * для сохранения нужно вызвать store()/destroyImage() на возвращенном объекте.
+     *
+     * @param string $fn_source
+     * @param int $filter
+     * @param mixed ...$args
+     * @return GDImageInfo
+     */
+    public static function applyImageFilter(string $fn_source, int $filter, ...$args):GDImageInfo;
 
     /**
      * Создает новый файл, залитый цветом

@@ -4,7 +4,6 @@ namespace AJUR\Wrappers;
 
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
-use RuntimeException;
 
 /**
  * Class GDWrapper
@@ -29,64 +28,71 @@ class GDWrapper implements GDWrapperInterface
     public static int $default_png_quality = 0;
 
     /**
-     * @var LoggerInterface $logger
+     * @var LoggerInterface|null $logger
      */
     public static $logger = null;
 
-    /**
-     * @var GDImageInfo
-     */
-    public static GDImageInfo $invalid_file;
-
-    public static function init(array $options = [], LoggerInterface $logger = null)
+    public static function init(array $options = [], ?LoggerInterface $logger = null): void
     {
-        self::$default_jpeg_quality = @intval($options['JPEG_COMPRESSION_QUALITY']) ?? self::DEFAULT_JPEG_QUALITY;
-        self::$default_webp_quality = @intval($options['WEBP_COMPRESSION_QUALITY']) ?? self::DEFAULT_WEBP_QUALITY;
-        self::$default_png_quality  = @intval($options['PNG_COMPRESSION_QUALITY']) ?? self::DEFAULT_PNG_QUALITY;
+        self::$default_jpeg_quality = self::normalizeQuality(
+            $options['JPEG_COMPRESSION_QUALITY'] ?? null,
+            self::DEFAULT_JPEG_QUALITY,
+            0,
+            100
+        );
 
-        self::$default_jpeg_quality
-            = is_int(self::$default_jpeg_quality)
-            ? self::toRange(self::$default_jpeg_quality, 0, 100)
-            : 100;
+        self::$default_webp_quality = self::normalizeQuality(
+            $options['WEBP_COMPRESSION_QUALITY'] ?? null,
+            self::DEFAULT_WEBP_QUALITY,
+            0,
+            100
+        );
 
-        self::$default_webp_quality
-            = is_int(self::$default_webp_quality)
-            ? self::toRange(self::$default_webp_quality, 0, 100)
-            : 80;
+        self::$default_png_quality = self::normalizeQuality(
+            $options['PNG_COMPRESSION_QUALITY'] ?? null,
+            self::DEFAULT_PNG_QUALITY,
+            0,
+            9
+        );
 
-        self::$default_png_quality
-            = is_int(self::$default_png_quality)
-            ? self::toRange(self::$default_png_quality, 0, 9)
-            : 0;
-
-        self::$logger
-            = !is_null($logger)
-            ? $logger
-            : new NullLogger();
-
-        self::$invalid_file = new GDImageInfo();
+        self::$logger = $logger ?? new NullLogger();
     }
 
-    public static function cropImage(string $fn_source, string $fn_target, array $xy_source, array $wh_dest, array $wh_source, $quality = null):GDImageInfo
+    /**
+     * Возвращает логгер; если не задан - NullLogger.
+     */
+    protected static function logger(): LoggerInterface
+    {
+        if (!self::$logger instanceof LoggerInterface) {
+            self::$logger = new NullLogger();
+        }
+
+        return self::$logger;
+    }
+
+    public static function cropImage(string $fn_source, string $fn_target, array $xy_source, array $wh_dest, array $wh_source, $quality = null): GDImageInfo
     {
         $source = new GDImageInfo($fn_source);
         $target = new GDImageInfo($fn_target);
         $source->load();
 
         if ($source->valid === false) {
-            self::$logger->error($source->error_message, [ $fn_source ]);
+            self::logger()->error($source->error_message, [ 'filename' => $fn_source ]);
             return $source;
         }
 
-        $target->data = imagecreatetruecolor($wh_dest[0], $wh_dest[1]);
+        $dest_width = max(1, (int)$wh_dest[0]);
+        $dest_height = max(1, (int)$wh_dest[1]);
+
+        $target->data = imagecreatetruecolor($dest_width, $dest_height);
 
         imagecopyresampled(
             $target->data,
             $source->data,
             0, 0,
-            $xy_source[0], $xy_source[1],
-            $wh_dest[0], $wh_dest[1],
-            $wh_source[0], $wh_source[1]);
+            (int)$xy_source[0], (int)$xy_source[1],
+            $dest_width, $dest_height,
+            (int)$wh_source[0], (int)$wh_source[1]);
 
         $target->setCompressionQuality($quality);
         $target->store();
@@ -98,27 +104,30 @@ class GDWrapper implements GDWrapperInterface
     }
 
 
-    public static function imageFillColor(string $fn_target, int $width, int $height, array $color, $quality = null):GDImageInfo
+    public static function imageFillColor(string $fn_target, int $width, int $height, array $color, $quality = null): GDImageInfo
     {
         $target = new GDImageInfo($fn_target);
 
         if (count($color) < 4) {
-            $color = array_merge( $color, array_fill(0, 3 - count($color), 0)); // colors
+            $color = array_merge($color, array_fill(0, 3 - count($color), 0)); // colors
             $color[] = 0; // alpha
         }
 
         [$red, $green, $blue, $alpha] = $color;
 
+        $width = max(1, $width);
+        $height = max(1, $height);
+
         $target->data = imagecreatetruecolor($width, $height);
 
-        if ($target->extension == 'png') {
+        if (strtolower($target->extension) === 'png') {
             imagesavealpha($target->data, true);
         }
 
         $color
-            = $alpha == 0
-            ? imagecolorallocate($target->data, $red, $green, $blue)
-            : imagecolorallocatealpha($target->data, $red, $green, $blue, $alpha);
+            = (int)$alpha == 0
+            ? imagecolorallocate($target->data, (int)$red, (int)$green, (int)$blue)
+            : imagecolorallocatealpha($target->data, (int)$red, (int)$green, (int)$blue, (int)$alpha);
 
         imagefill($target->data, 0, 0, $color);
 
@@ -129,7 +138,7 @@ class GDWrapper implements GDWrapperInterface
         return $target;
     }
 
-    public static function resizeImageAspect(string $fn_source, string $fn_target, int $maxwidth, int $maxheight, $image_quality = null):GDImageInfo
+    public static function resizeImageAspect(string $fn_source, string $fn_target, int $maxwidth, int $maxheight, $image_quality = null): GDImageInfo
     {
         $source = new GDImageInfo($fn_source);
         $target = new GDImageInfo($fn_target);
@@ -137,22 +146,25 @@ class GDWrapper implements GDWrapperInterface
         $source->load();
 
         if ($source->valid === false) {
-            self::$logger->error('Not image: ', [ $fn_source ]);
+            self::logger()->error($source->error_message, [ 'filename' => $fn_source ]);
             return $source;
         }
+
+        $maxwidth = max(1, $maxwidth);
+        $maxheight = max(1, $maxheight);
 
         $new_size = self::getNewSizes($source->width, $source->height, $maxwidth, $maxheight);
 
         $target->data = imagecreatetruecolor($new_size['width'], $new_size['height']);
 
-        if ($source->mime_extension == ".gif" || $source->mime_extension == ".png") {
+        if (self::hasAlpha($source)) {
             imagealphablending($target->data, true);
             imagefill($target->data, 0, 0, imagecolorallocatealpha($target->data, 0, 0, 0, 127));
         }
 
         imagecopyresampled($target->data, $source->getImageData(), 0, 0, 0, 0, $new_size['width'], $new_size['height'], $source->width, $source->height);
 
-        if ($source->mime_extension == ".gif" || $source->mime_extension == ".png") {
+        if (self::hasAlpha($source)) {
             imagealphablending($target->data, false);
             imagesavealpha($target->data, true);
         }
@@ -166,7 +178,7 @@ class GDWrapper implements GDWrapperInterface
         return $target;
     }
 
-    public static function resizePictureAspect(string $fn_source, string $fn_target, int $maxwidth, int $maxheight, $image_quality = null):GDImageInfo
+    public static function resizePictureAspect(string $fn_source, string $fn_target, int $maxwidth, int $maxheight, $image_quality = null): GDImageInfo
     {
         $source = new GDImageInfo($fn_source);
         $target = new GDImageInfo($fn_target);
@@ -174,14 +186,16 @@ class GDWrapper implements GDWrapperInterface
         $source->load();
 
         if ($source->valid === false) {
-            self::$logger->error($source->error_message, [ $fn_source ]);
+            self::logger()->error($source->error_message, [ 'filename' => $fn_source ]);
             return $source;
         }
+
+        $maxwidth = max(1, $maxwidth);
 
         // horizontal image
         if ($source->width > $maxwidth) {
             $new_width = $maxwidth;
-            $new_height = ((float)$maxwidth / (float)$source->width) * $source->height;
+            $new_height = max(1, (int)round(((float)$maxwidth / (float)$source->width) * $source->height));
         } else {
             $new_width = $source->width;
             $new_height = $source->height;
@@ -189,7 +203,7 @@ class GDWrapper implements GDWrapperInterface
 
         $target->data = imagecreatetruecolor($new_width, $new_height);
 
-        if ($source->mime_extension == ".gif" || $source->mime_extension == ".png") {
+        if (self::hasAlpha($source)) {
             imagealphablending($target->data, true);
             imagealphablending($source->data, true);
             imagefill($target->data, 0, 0, imagecolorallocatealpha($target->data, 0, 0, 0, 127));
@@ -197,7 +211,7 @@ class GDWrapper implements GDWrapperInterface
 
         imagecopyresampled($target->data, $source->data, 0, 0, 0, 0, $new_width, $new_height, $source->width, $source->height);
 
-        if ($source->mime_extension == ".gif" || $source->mime_extension == ".png") {
+        if (self::hasAlpha($source)) {
             imagealphablending($target->data, false);
             imagecolortransparent($target->data, imagecolorat($target->data, 0, 0));
             imagesavealpha($target->data, true);
@@ -211,7 +225,7 @@ class GDWrapper implements GDWrapperInterface
         return $target;
     }
 
-    public static function verticalImage(string $fn_source, string $fn_target, int $maxwidth, int $maxheight, $image_quality = null):GDImageInfo
+    public static function verticalImage(string $fn_source, string $fn_target, int $maxwidth, int $maxheight, $image_quality = null): GDImageInfo
     {
         $source = new GDImageInfo($fn_source);
         $target = new GDImageInfo($fn_target);
@@ -219,16 +233,18 @@ class GDWrapper implements GDWrapperInterface
         $source->load();
 
         if ($source->valid === false) {
-            self::$logger->error($source->error_message, [ $fn_source ]);
+            self::logger()->error($source->error_message, [ 'filename' => $fn_source ]);
             return $source;
         }
 
+        $maxheight = max(1, $maxheight);
+
         $new_height = $maxheight;
-        $new_width = ((float)$maxheight / (float)$source->height) * $source->width;
+        $new_width = max(1, (int)round(((float)$maxheight / (float)$source->height) * $source->width));
 
         $target->data = imagecreatetruecolor($new_width, $new_height);
 
-        if ($source->mime_extension === ".gif" || $source->mime_extension === ".png") {
+        if (self::hasAlpha($source)) {
             imagealphablending($target->data, true);
             imagealphablending($source->data, true);
             imagefill($target->data, 0, 0, imagecolorallocatealpha($target->data, 0, 0, 0, 127));
@@ -236,7 +252,7 @@ class GDWrapper implements GDWrapperInterface
 
         imagecopyresampled($target->data, $source->data, 0, 0, 0, 0, $new_width, $new_height, $source->width, $source->height);
 
-        if ($source->mime_extension == ".gif" || $source->mime_extension == ".png") {
+        if (self::hasAlpha($source)) {
             imagealphablending($target->data, false);
             imagecolortransparent($target->data, imagecolorat($target->data, 0, 0));
             imagesavealpha($target->data, true);
@@ -251,7 +267,7 @@ class GDWrapper implements GDWrapperInterface
         return $target;
     }
 
-    public static function getFixedPicture(string $fn_source, string $fn_target, int $maxwidth, int $maxheight, int $image_quality = null):GDImageInfo
+    public static function getFixedPicture(string $fn_source, string $fn_target, int $maxwidth, int $maxheight, ?int $image_quality = null): GDImageInfo
     {
         $source = new GDImageInfo($fn_source);
         $target = new GDImageInfo($fn_target);
@@ -259,9 +275,12 @@ class GDWrapper implements GDWrapperInterface
         $source->load();
 
         if ($source->valid === false) {
-            self::$logger->error($source->error_message, [ $fn_source ]);
+            self::logger()->error($source->error_message, [ 'filename' => $fn_source ]);
             return $source;
         }
+
+        $maxwidth = max(1, $maxwidth);
+        $maxheight = max(1, $maxheight);
 
         if ($source->width > $source->height) {
             // горизонтальная
@@ -283,17 +302,20 @@ class GDWrapper implements GDWrapperInterface
             }
         }
 
+        $minx = max(1, (int)round($minx));
+        $miny = max(1, (int)round($miny));
+
         // Resize
         $target->data = imagecreatetruecolor($minx, $miny);
 
-        if ($source->mime_extension == ".gif" || $source->mime_extension == ".png") {
+        if (self::hasAlpha($source)) {
             imagealphablending($target->data, true);
             imagefill($target->data, 0, 0, imagecolorallocatealpha($target->data, 255, 255, 255, 127));
         }
 
         imagecopyresampled($target->data, $source->data, 0, 0, 0, 0, $minx, $miny, $source->width, $source->height);
 
-        if ($source->mime_extension == ".gif" || $source->mime_extension == ".png") {
+        if (self::hasAlpha($source)) {
             imagealphablending($target->data, false);
             imagesavealpha($target->data, true);
         }
@@ -304,30 +326,30 @@ class GDWrapper implements GDWrapperInterface
         // вырезаем из получившегося куска нужный размер
         if ($minx == $maxwidth) {
             // по горизонтали ок, центруем вертикаль и режем
-            $start = ceil(($miny - $maxheight) / 2);
-            if ($source->mime_extension == ".gif" || $source->mime_extension == ".png") {
+            $start = (int)ceil(($miny - $maxheight) / 2);
+            if (self::hasAlpha($source)) {
                 imagealphablending($target->data, true);
                 imagefill($target->data, 0, 0, imagecolorallocatealpha($target->data, 255, 255, 255, 127));
             }
 
-            imagecopy($target->data, $im_res, 0, 0, 0, $start, $maxwidth, $maxheight);
+            imagecopy($target->data, $im_res, 0, 0, 0, max(0, $start), $maxwidth, $maxheight);
 
-            if ($source->mime_extension == ".gif" || $source->mime_extension == ".png") {
+            if (self::hasAlpha($source)) {
                 imagealphablending($target->data, false);
                 imagesavealpha($target->data, true);
             }
         }
 
         if ($miny == $maxheight) {
-            $start = ceil(($minx - $maxwidth) / 2);
-            if ($source->mime_extension == ".gif" || $source->mime_extension == ".png") {
+            $start = (int)ceil(($minx - $maxwidth) / 2);
+            if (self::hasAlpha($source)) {
                 imagealphablending($target->data, true);
                 imagefill($target->data, 0, 0, imagecolorallocatealpha($target->data, 255, 255, 255, 127));
             }
 
-            imagecopy($target->data, $im_res, 0, 0, $start, 0, $maxwidth, $maxheight);
+            imagecopy($target->data, $im_res, 0, 0, max(0, $start), 0, $maxwidth, $maxheight);
 
-            if ($source->mime_extension == ".gif" || $source->mime_extension == ".png") {
+            if (self::hasAlpha($source)) {
                 imagealphablending($target->data, false);
                 imagesavealpha($target->data, true);
             }
@@ -343,7 +365,7 @@ class GDWrapper implements GDWrapperInterface
         return $target;
     }
 
-    public static function addWaterMark(string $fn_source, array $params, int $pos_index, $quality = null, string $fn_target = ''):GDImageInfo
+    public static function addWaterMark(string $fn_source, array $params, int $pos_index, $quality = null, string $fn_target = ''): GDImageInfo
     {
         $positions = [
             1 => "left-top",
@@ -352,33 +374,48 @@ class GDWrapper implements GDWrapperInterface
             4 => "left-bottom"
         ];
 
-        if (!array_key_exists( $pos_index, $positions )) {
-            return new GDImageInfo();
+        if (!array_key_exists($pos_index, $positions)) {
+            $invalid = new GDImageInfo();
+            $invalid->setError("Invalid watermark position {$pos_index}");
+            self::logger()->error($invalid->error_message, [ 'position' => $pos_index ]);
+            return $invalid;
         }
 
         $source = new GDImageInfo($fn_source);
         $source->load();
 
         if ($source->valid === false) {
-            self::$logger->error($source->error_message, [ $fn_source ]);
+            self::logger()->error($source->error_message, [ 'filename' => $fn_source ]);
             return $source;
         }
 
-        if (!empty($fn_target)) {
-            $target = GDImageInfo::clone($fn_source, $fn_target);
-        } else {
-            $target = $source;
+        if (!array_key_exists('watermark', $params) || !array_key_exists('margin', $params)) {
+            $source->valid = false;
+            $source->setError("Watermark params 'watermark' and 'margin' are required");
+            self::logger()->error($source->error_message, [ 'filename' => $fn_source ]);
+            $source->destroyImage();
+            return $source;
         }
 
         $watermark = new GDImageInfo($params['watermark']);
         $watermark->load();
 
         if ($watermark->valid === false) {
-            self::$logger->error($source->error_message, [ $fn_source ]);
+            self::logger()->error($watermark->error_message, [ 'filename' => $params['watermark'] ]);
+            $source->valid = false;
+            $source->setError($watermark->error_message);
+            $source->destroyImage();
             return $source;
         }
 
-        $margin = $params['margin'];
+        if (!empty($fn_target)) {
+            $target = new GDImageInfo($fn_target);
+            self::transferImageData($source, $target);
+        } else {
+            $target = $source;
+        }
+
+        $margin = (int)$params['margin'];
         switch ($pos_index) {
             case self::WM_POSITION_LEFT_TOP: {
                 $ns_x = $margin;
@@ -400,9 +437,13 @@ class GDWrapper implements GDWrapperInterface
                 $ns_y = $source->height - $margin - $watermark->height;
                 break;
             }
+            default: {
+                $ns_x = $margin;
+                $ns_y = $margin;
+            }
         }
 
-        imagealphablending($source->data, true);
+        imagealphablending($target->data, true);
         imagealphablending($watermark->data, true);
         imagecopy($target->data, $watermark->data, $ns_x, $ns_y, 0, 0, $watermark->width, $watermark->height);
 
@@ -412,63 +453,68 @@ class GDWrapper implements GDWrapperInterface
         $target->store();
 
         $target->destroyImage();
-
-        if ($source->data) {
-            $source->destroyImage();
-        }
+        $source->destroyImage();
 
         return $target;
     }
 
-    public static function flip(string $fn_source, int $mode, $quality = null, string $fn_target = ''):GDImageInfo
+    public static function flip(string $fn_source, int $mode, $quality = null, string $fn_target = ''): GDImageInfo
     {
         $source = new GDImageInfo($fn_source);
         $source->load();
 
         if ($source->valid === false) {
-            self::$logger->error($source->error_message, [ $fn_source ]);
+            self::logger()->error($source->error_message, [ 'filename' => $fn_source ]);
             return $source;
         }
 
-        if (!empty($fn_target)) {
-            $target = new GDImageInfo($fn_target);
+        $same_file = empty($fn_target);
+        if ($same_file) {
+            $target = $source;
         } else {
-            $target = new GDImageInfo($fn_source);
+            $target = new GDImageInfo($fn_target);
+            self::transferImageData($source, $target);
         }
 
-        $target->data = imageflip($source->data, $mode);
+        if (!imageflip($target->data, $mode)) {
+            $target->valid = false;
+            $target->setError("Can't flip image {$fn_source}");
+            self::logger()->error($target->error_message, [ 'filename' => $fn_source ]);
+            $target->destroyImage();
+            $source->destroyImage();
+            return $target;
+        }
 
         $target->setCompressionQuality($quality);
         $target->store();
 
         $target->destroyImage();
-
-        if ($source->data) {
-            $source->destroyImage();
-        }
+        $source->destroyImage();
 
         return $target;
     }
 
-    public static function rotate2(string $fn_source, string $roll_direction = "", $quality = null, string $fn_target = ''):GDImageInfo
+    public static function rotate2(string $fn_source, string $roll_direction = "", $quality = null, string $fn_target = ''): GDImageInfo
     {
         return self::rotate($fn_source, $roll_direction, $quality, $fn_target);
     }
 
-    public static function rotate(string $fn_source, $roll_direction = "", $quality = null, string $fn_target = ''):GDImageInfo
+    public static function rotate(string $fn_source, $roll_direction = "", $quality = null, string $fn_target = ''): GDImageInfo
     {
         $source = new GDImageInfo($fn_source);
         $source->load();
 
         if ($source->valid === false) {
-            self::$logger->error($source->error_message, [ $fn_source ]);
+            self::logger()->error($source->error_message, [ 'filename' => $fn_source ]);
             return $source;
         }
 
-        if (!empty($fn_target)) {
-            $target = GDImageInfo::clone($fn_source, $fn_target);
+        $same_file = empty($fn_target);
+        if ($same_file) {
+            $target = $source;
         } else {
-            $target = new GDImageInfo($fn_source);
+            $target = new GDImageInfo($fn_target);
+            self::transferImageData($source, $target);
         }
 
         $degrees = 0;
@@ -481,26 +527,43 @@ class GDWrapper implements GDWrapperInterface
         }
 
         if ($degrees % 360 != 0) { // остаток от деления по модулю
-            $target->data = imagerotate($source->data, $degrees, 0);
+            $background = self::hasAlpha($source)
+                ? imagecolorallocatealpha($source->data, 0, 0, 0, 127)
+                : 0;
+            $rotated = imagerotate($source->data, $degrees, $background);
+            if ($rotated === false) {
+                $target->valid = false;
+                $target->setError("Can't rotate image {$fn_source}");
+                self::logger()->error($target->error_message, [ 'filename' => $fn_source ]);
+                $target->destroyImage();
+                $source->destroyImage();
+                return $target;
+            }
+            imagealphablending($rotated, false);
+            imagesavealpha($rotated, true);
+            $target->data = $rotated;
         }
 
         $target->setCompressionQuality($quality);
         $target->store();
 
         $target->destroyImage();
-        if ($source->data) {
-            $source->destroyImage();
-        }
+        $source->destroyImage();
 
-        return $source;
+        return $target;
     }
 
-    public static function applyImageFilter(string $fn_source, int $filter, ...$args):GDImageInfo
+    public static function applyImageFilter(string $fn_source, int $filter, ...$args): GDImageInfo
     {
         $source = new GDImageInfo($fn_source);
         $source->load();
 
-        imagefilter($source->data, $filter, $args);
+        if ($source->valid === false) {
+            self::logger()->error($source->error_message, [ 'filename' => $fn_source ]);
+            return $source;
+        }
+
+        imagefilter($source->data, $filter, ...$args);
 
         return $source;
     }
@@ -539,12 +602,11 @@ class GDWrapper implements GDWrapperInterface
      */
     private static function getNewSizes($width, $height, $max_width, $max_height): array
     {
-
         if ($width > $height) {
             // горизонтальная
             if ($max_width < $width) {
                 $new_width = $max_width;
-                $new_height = ceil($height * $max_width / $width);
+                $new_height = max(1, (int)ceil($height * $max_width / $width));
             } else {
                 $new_height = $height;
                 $new_width = $width;
@@ -553,7 +615,7 @@ class GDWrapper implements GDWrapperInterface
             // вертикальная
             if ($max_height < $height) {
                 $new_height = $max_height;
-                $new_width = ceil($width * $max_height / $height);
+                $new_width = max(1, (int)ceil($width * $max_height / $height));
             } else {
                 $new_height = $height;
                 $new_width = $width;
@@ -561,10 +623,39 @@ class GDWrapper implements GDWrapperInterface
         }
 
         return [
-            'width'     =>  $new_width,
-            'height'    =>  $new_height
+            'width'     =>  max(1, (int)$new_width),
+            'height'    =>  max(1, (int)$new_height)
         ];
     }
 
+    private static function hasAlpha(GDImageInfo $image): bool
+    {
+        return in_array($image->type, [ IMAGETYPE_GIF, IMAGETYPE_PNG ], true)
+            || in_array(strtolower($image->extension), [ 'gif', 'png' ], true);
+    }
+
+    private static function transferImageData(GDImageInfo $source, GDImageInfo $target): void
+    {
+        $width = imagesx($source->data);
+        $height = imagesy($source->data);
+        $image = imagecreatetruecolor($width, $height);
+
+        if (self::hasAlpha($source)) {
+            imagealphablending($image, false);
+            imagesavealpha($image, true);
+        }
+
+        imagecopy($image, $source->data, 0, 0, 0, 0, $width, $height);
+        $target->data = $image;
+    }
+
+    private static function normalizeQuality($value, int $default, int $min, int $max): int
+    {
+        if ($value === null || $value === '' || !is_numeric($value)) {
+            return (int)self::toRange($default, $min, $max);
+        }
+
+        return (int)self::toRange((int)$value, $min, $max);
+    }
 
 }

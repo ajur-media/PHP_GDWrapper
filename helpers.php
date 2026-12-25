@@ -3,16 +3,6 @@
 use AJUR\Wrappers\GDImageInfo;
 use AJUR\Wrappers\GDWrapper;
 
-interface GDWrapperHelpers {
-
-    function getfixedpicture(string $fn_source, string $fn_target, int $maxwidth, int $maxheight, $image_quality = null):GDImageInfo;
-    function resizeimageaspect(string $fn_source, string $fn_target, int $maxwidth, int $maxheight, $image_quality = null):GDImageInfo;
-    function verticalimage(string $fn_source, string $fn_target, int $maxwidth, int $maxheight, $image_quality = null):GDImageInfo;
-    function resizepictureaspect(string $fn_source, string $fn_target, int $maxwidth, int $maxheight, $image_quality = null):GDImageInfo;
-
-    function toRange($value, $min, $max);
-}
-
 if (!function_exists('cropimage')) {
 
     /**
@@ -39,10 +29,10 @@ if (!function_exists('getfixedpicture')) {
      * @param string $fn_target
      * @param int $maxwidth
      * @param int $maxheight
-     * @param null $image_quality
-     * @return bool
+     * @param int|null $image_quality
+     * @return GDImageInfo
      */
-    function getfixedpicture(string $fn_source, string $fn_target, int $maxwidth, int $maxheight, $image_quality = null):GDImageInfo
+    function getfixedpicture(string $fn_source, string $fn_target, int $maxwidth, int $maxheight, ?int $image_quality = null): GDImageInfo
     {
         return GDWrapper::getFixedPicture($fn_source, $fn_target, $maxwidth, $maxheight, $image_quality);
     }
@@ -56,9 +46,9 @@ if (!function_exists('resizeimageaspect')) {
      * @param int $maxwidth
      * @param int $maxheight
      * @param null $image_quality
-     * @return bool
+     * @return GDImageInfo
      */
-    function resizeimageaspect(string $fn_source, string $fn_target, int $maxwidth, int $maxheight, $image_quality = null):GDImageInfo
+    function resizeimageaspect(string $fn_source, string $fn_target, int $maxwidth, int $maxheight, $image_quality = null): GDImageInfo
     {
         return GDWrapper::resizeImageAspect($fn_source, $fn_target, $maxwidth, $maxheight, $image_quality);
     }
@@ -72,9 +62,9 @@ if (!function_exists('verticalimage')) {
      * @param int $maxwidth
      * @param int $maxheight
      * @param null $image_quality
-     * @return bool
+     * @return GDImageInfo
      */
-    function verticalimage(string $fn_source, string $fn_target, int $maxwidth, int $maxheight, $image_quality = null):GDImageInfo
+    function verticalimage(string $fn_source, string $fn_target, int $maxwidth, int $maxheight, $image_quality = null): GDImageInfo
     {
         return GDWrapper::verticalImage($fn_source, $fn_target, $maxwidth, $maxheight, $image_quality);
     }
@@ -88,9 +78,9 @@ if (!function_exists('resizepictureaspect')) {
      * @param int $maxwidth
      * @param int $maxheight
      * @param null $image_quality
-     * @return bool
+     * @return GDImageInfo
      */
-    function resizepictureaspect(string $fn_source, string $fn_target, int $maxwidth, int $maxheight, $image_quality = null):GDImageInfo
+    function resizepictureaspect(string $fn_source, string $fn_target, int $maxwidth, int $maxheight, $image_quality = null): GDImageInfo
     {
         return GDWrapper::resizePictureAspect($fn_source, $fn_target, $maxwidth, $maxheight, $image_quality);
     }
@@ -109,4 +99,3 @@ if (!function_exists('toRange')) {
         return max($min, min($value, $max));
     }
 }
-

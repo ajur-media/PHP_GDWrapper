@@ -21,12 +21,12 @@ class GDImageInfo implements GDImageInfoInterface
      * Extension based in MimeType
      * @var string
      */
-    public string $mime_extension;
+    public string $mime_extension = '';
 
     /**
      * @var string
      */
-    public string $filename;
+    public string $filename = '';
 
     /**
      * @var string
@@ -40,9 +40,9 @@ class GDImageInfo implements GDImageInfoInterface
     public $quality = null;
 
     /**
-     * @var false|resource
+     * @var \GdImage|null|false
      */
-    public $data;
+    public $data = null;
 
     public function __construct($filename = '', $error_message = '')
     {
@@ -68,7 +68,7 @@ class GDImageInfo implements GDImageInfoInterface
      * @param string $fn_target
      * @return GDImageInfo
      */
-    public static function clone(string $fn_source, string $fn_target):GDImageInfo
+    public static function clone(string $fn_source, string $fn_target): GDImageInfo
     {
         $target = new GDImageInfo($fn_source);
         $target->load();
@@ -80,9 +80,9 @@ class GDImageInfo implements GDImageInfoInterface
     /**
      * Обновляет информацию, используя данные файла
      */
-    public function getFileInfo():GDImageInfo
+    public function getFileInfo(): GDImageInfo
     {
-        $image_info = getimagesize($this->filename);
+        $image_info = @getimagesize($this->filename);
 
         if ($image_info !== false) {
             $this->valid = true;
@@ -93,6 +93,7 @@ class GDImageInfo implements GDImageInfoInterface
             $this->mime = image_type_to_mime_type($this->type);
             $this->mime_extension = image_type_to_extension($this->type);          // расширение на основе MIME-типа
         } else {
+            $this->valid = false;
             $this->setError("Can't get image properties of file {$this->filename}");
         }
         return $this;
@@ -103,23 +104,27 @@ class GDImageInfo implements GDImageInfoInterface
      *
      * @return $this
      */
-    public function load():GDImageInfo
+    public function load(): GDImageInfo
     {
         $this->valid = true;
 
         if (!is_file($this->filename)) {
-            $this->setError("{$this->filename} is not a file");
-
-            if (!is_readable($this->filename)) {
-                $this->setError("{$this->filename} is unreadable");
-            }
-
             $this->valid = false;
+            $this->setError("{$this->filename} is not a file");
+            return $this;
+        }
 
+        if (!is_readable($this->filename)) {
+            $this->valid = false;
+            $this->setError("{$this->filename} is unreadable");
             return $this;
         }
 
         $this->getFileInfo();
+
+        if ($this->valid === false) {
+            return $this;
+        }
 
         switch ($this->type) {
             case IMAGETYPE_BMP: {
@@ -144,8 +149,9 @@ class GDImageInfo implements GDImageInfoInterface
             }
             default: {
                 $this->valid = false;
+                $this->data = null;
                 $this->setError("Unsupported file type {$this->type}");
-                $im = false;
+                return $this;
             }
         }
 
@@ -160,30 +166,14 @@ class GDImageInfo implements GDImageInfoInterface
     }
 
     /**
-     * Уничтожает данные GD-ресурса
+     * Уничтожает данные GD-ресурса. Идемпотентен.
      * @return $this
      */
-    public function destroyImage():GDImageInfo
+    public function destroyImage(): GDImageInfo
     {
-        if (
-            (PHP_VERSION_ID >= 80000 && !$this->data instanceof \GdImage)
-            ||
-            (PHP_VERSION_ID < 80000 && get_resource_type($this->data) != 'gd')
-        ) {
-            throw new GDImageException("Not a GdImage resource: ", 0, [
-                'type'      =>  $this->type,
-                'filename'  =>  $this->filename,
-                'extension' =>  $this->extension,
-                'mime'      =>  $this->mime,
-                'mime_extension'    =>  $this->mime_extension,
-                'width'     =>  $this->width,
-                'height'    =>  $this->height,
-                'quality'   =>  $this->quality,
-                'data'      =>  $this->data
-            ]);
+        if ($this->data instanceof \GdImage) {
+            imagedestroy($this->data);
         }
-
-        imagedestroy($this->data);
 
         $this->data = null;
 
@@ -196,9 +186,9 @@ class GDImageInfo implements GDImageInfoInterface
      * @param $message
      * @return GDImageInfo
      */
-    public function setError($message):GDImageInfo
+    public function setError($message): GDImageInfo
     {
-        $this->error_message = $message;
+        $this->error_message = (string)$message;
 
         return $this;
     }
@@ -206,7 +196,7 @@ class GDImageInfo implements GDImageInfoInterface
     /**
      * Возвращает GD-ресурс
      *
-     * @return false|resource
+     * @return \GdImage|null|false
      */
     public function getImageData()
     {
@@ -218,19 +208,26 @@ class GDImageInfo implements GDImageInfoInterface
      * @param null $image_quality
      * @return GDImageInfo
      */
-    public function setCompressionQuality($image_quality = null):GDImageInfo
+    public function setCompressionQuality($image_quality = null): GDImageInfo
     {
-        switch ($this->extension) {
-            case 'jpg': {
-                $this->quality = $image_quality ? GDWrapper::toRange($image_quality, 1, 100) : GDWrapper::$default_jpeg_quality;
+        switch (strtolower($this->extension)) {
+            case 'jpg':
+            case 'jpeg': {
+                $this->quality = is_null($image_quality)
+                    ? GDWrapper::$default_jpeg_quality
+                    : GDWrapper::toRange((int)$image_quality, 0, 100);
                 break;
             }
             case 'webp': {
-                $this->quality = $image_quality ? GDWrapper::toRange($image_quality, 1, 100) : GDWrapper::$default_webp_quality;
+                $this->quality = is_null($image_quality)
+                    ? GDWrapper::$default_webp_quality
+                    : GDWrapper::toRange((int)$image_quality, 0, 100);
                 break;
             }
             case 'png': {
-                $this->quality = $image_quality ? GDWrapper::toRange($image_quality, 1, 10) : GDWrapper::$default_png_quality;
+                $this->quality = is_null($image_quality)
+                    ? GDWrapper::$default_png_quality
+                    : GDWrapper::toRange((int)$image_quality, 0, 9);
                 break;
             }
             default: {
@@ -238,7 +235,6 @@ class GDImageInfo implements GDImageInfoInterface
             }
         }
 
-        // $this->quality = $image_quality;
         return $this;
     }
 
@@ -250,7 +246,13 @@ class GDImageInfo implements GDImageInfoInterface
      */
     public function store($quality = null): GDImageInfo
     {
-        $target_extension = $this->extension;
+        if (!$this->data instanceof \GdImage) {
+            $this->valid = false;
+            $this->setError("Can't store image file {$this->filename}: no image data");
+            return $this;
+        }
+
+        $target_extension = strtolower($this->extension);
 
         switch ($target_extension) {
             case 'bmp': {
@@ -258,10 +260,6 @@ class GDImageInfo implements GDImageInfoInterface
                 break;
             }
             case 'png': {
-                // $this->quality = $q = 100;
-                // quality setting not used for PNG
-                // $this->quality = is_null($quality) ? $this->quality : $quality;
-                // $q = round((100-$this->quality)/10, 0, PHP_ROUND_HALF_DOWN);
                 $this->valid = imagepng($this->data, $this->filename);
                 break;
             }
@@ -272,19 +270,20 @@ class GDImageInfo implements GDImageInfoInterface
             case 'webp': {
                 $this->quality = is_null($quality) ? $this->quality : $quality;
                 $this->quality = is_null($this->quality) ? GDWrapper::$default_webp_quality : $this->quality;
-                $this->valid = imagewebp($this->data, $this->filename, $this->quality);
+                $this->valid = imagewebp($this->data, $this->filename, (int)$this->quality);
                 break;
             }
             default: { /* jpg, jpeg or any other */
                 $this->quality = is_null($quality) ? $this->quality : $quality;
                 $this->quality = is_null($this->quality) ? GDWrapper::$default_jpeg_quality : $this->quality;
-                $this->valid = imagejpeg($this->data, $this->filename, $this->quality);
+                $this->valid = imagejpeg($this->data, $this->filename, (int)$this->quality);
                 break;
             }
         }
 
         if ($this->valid === false) {
             $this->setError("Can't store image file {$this->filename}");
+            return $this;
         }
 
         $this->getFileInfo();
@@ -299,15 +298,17 @@ class GDImageInfo implements GDImageInfoInterface
     public function setFilename(string $filename): GDImageInfo
     {
         $this->filename = $filename;
+        $this->extension = pathinfo($this->filename, PATHINFO_EXTENSION);
         return $this;
     }
 
-    public function changeExtension($target_extension):GDImageInfo
+    public function changeExtension($target_extension): GDImageInfo
     {
         $info = pathinfo($this->filename);
         $this->extension = $target_extension;
-        $this->filename = ($info['dirname'] ? $info['dirname'] . DIRECTORY_SEPARATOR : '')
-            . $info['filename']
+        $dirname = $info['dirname'] ?? '';
+        $this->filename = ($dirname && $dirname !== '.' ? $dirname . DIRECTORY_SEPARATOR : '')
+            . ($info['filename'] ?? '')
             . '.'
             . $target_extension;
         return $this;
@@ -317,7 +318,7 @@ class GDImageInfo implements GDImageInfoInterface
      * @param string $format
      * @return string
      */
-    public function getWH(string $format = "%sx%s"):string
+    public function getWH(string $format = "%sx%s"): string
     {
         if (empty($format)) {
             return '';
@@ -329,7 +330,7 @@ class GDImageInfo implements GDImageInfoInterface
     /**
      * @return string
      */
-    public function getError():string
+    public function getError(): string
     {
         return $this->error_message;
     }
@@ -338,7 +339,7 @@ class GDImageInfo implements GDImageInfoInterface
      * Helper
      * @return bool
      */
-    public function isValid():bool
+    public function isValid(): bool
     {
         return $this->valid;
     }
@@ -347,7 +348,7 @@ class GDImageInfo implements GDImageInfoInterface
      * Helper
      * @return bool
      */
-    public function isError():bool
+    public function isError(): bool
     {
         return !$this->valid;
     }

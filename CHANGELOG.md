@@ -1,3 +1,15 @@
+# 1.100.1
+
+- [R] PHP 8.4: явные nullable-параметры (`?LoggerInterface`, `?int`)
+- [*] `init()`: исправлены качества по умолчанию, `NullLogger` при `null`
+- [*] `flip()`: исправлена работа с `imageflip()`
+- [*] `rotate()`: возвращается `target`, исправлен поворот на 0/360 градусов
+- [*] `applyImageFilter()`: исправлена передача аргументов, добавлен в интерфейс
+- [*] `addWaterMark()`: исправлена обработка ошибок вотермарка, валидация параметров
+- [*] `GDImageInfo`: защита `store()`/`destroyImage()`, исправления `load()`, `jpeg` в `setCompressionQuality()`
+- [*] приведение размеров к `int`, убраны deprecation float→int (PHP 8.2+)
+- [*] helpers: удалён неиспользуемый интерфейс `GDWrapperHelpers`, исправлены docblock'и
+
 # 1.99.0
 
 - [R] PHP 7.4 & PHP 8.0 compatible version
