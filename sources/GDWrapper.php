@@ -74,6 +74,29 @@ class GDWrapper implements GDWrapperInterface
     {
         $source = new GDImageInfo($fn_source);
         $target = new GDImageInfo($fn_target);
+
+        $xy = self::parseIntPair($xy_source);
+        $dest = self::parseIntPair($wh_dest);
+        $src_wh = self::parseIntPair($wh_source);
+
+        if ($xy === null || $dest === null || $src_wh === null) {
+            $source->setError("cropImage params xy_source, wh_dest and wh_source must be [int, int] arrays");
+            self::logger()->error($source->error_message, [ 'filename' => $fn_source ]);
+            return $source;
+        }
+
+        if ($dest[0] < 1 || $dest[1] < 1 || $src_wh[0] < 1 || $src_wh[1] < 1) {
+            $source->setError("cropImage dimensions must be positive");
+            self::logger()->error($source->error_message, [ 'filename' => $fn_source ]);
+            return $source;
+        }
+
+        if ($xy[0] < 0 || $xy[1] < 0) {
+            $source->setError("cropImage coordinates must be non-negative");
+            self::logger()->error($source->error_message, [ 'filename' => $fn_source ]);
+            return $source;
+        }
+
         $source->load();
 
         if ($source->valid === false) {
@@ -81,18 +104,33 @@ class GDWrapper implements GDWrapperInterface
             return $source;
         }
 
-        $dest_width = max(1, (int)$wh_dest[0]);
-        $dest_height = max(1, (int)$wh_dest[1]);
+        if ($xy[0] + $src_wh[0] > $source->width || $xy[1] + $src_wh[1] > $source->height) {
+            $source->valid = false;
+            $source->setError("cropImage area exceeds source image dimensions {$source->width}x{$source->height}");
+            self::logger()->error($source->error_message, [ 'filename' => $fn_source ]);
+            $source->destroyImage();
+            return $source;
+        }
 
-        $target->data = imagecreatetruecolor($dest_width, $dest_height);
+        $target->data = imagecreatetruecolor($dest[0], $dest[1]);
+
+        if (self::hasAlpha($source)) {
+            imagealphablending($target->data, true);
+            imagefill($target->data, 0, 0, imagecolorallocatealpha($target->data, 0, 0, 0, 127));
+        }
 
         imagecopyresampled(
             $target->data,
             $source->data,
             0, 0,
-            (int)$xy_source[0], (int)$xy_source[1],
-            $dest_width, $dest_height,
-            (int)$wh_source[0], (int)$wh_source[1]);
+            $xy[0], $xy[1],
+            $dest[0], $dest[1],
+            $src_wh[0], $src_wh[1]);
+
+        if (self::hasAlpha($source)) {
+            imagealphablending($target->data, false);
+            imagesavealpha($target->data, true);
+        }
 
         $target->setCompressionQuality($quality);
         $target->store();
@@ -108,12 +146,36 @@ class GDWrapper implements GDWrapperInterface
     {
         $target = new GDImageInfo($fn_target);
 
-        if (count($color) < 4) {
-            $color = array_merge($color, array_fill(0, 3 - count($color), 0)); // colors
-            $color[] = 0; // alpha
+        if (!array_is_list($color) || count($color) < 1 || count($color) > 4) {
+            $target->setError("imageFillColor color must be a list of 1 to 4 integer values");
+            self::logger()->error($target->error_message, [ 'filename' => $fn_target ]);
+            return $target;
         }
 
-        [$red, $green, $blue, $alpha] = $color;
+        $parsed_color = [];
+        foreach ($color as $value) {
+            $int_value = self::parseInt($value);
+            if ($int_value === null) {
+                $target->setError("imageFillColor color values must be integers");
+                self::logger()->error($target->error_message, [ 'filename' => $fn_target ]);
+                return $target;
+            }
+            $parsed_color[] = $int_value;
+        }
+
+        while (count($parsed_color) < 3) {
+            $parsed_color[] = 0;
+        }
+        if (count($parsed_color) < 4) {
+            $parsed_color[] = 0; // alpha
+        }
+
+        [$red, $green, $blue, $alpha] = $parsed_color;
+
+        $red = max(0, min(255, $red));
+        $green = max(0, min(255, $green));
+        $blue = max(0, min(255, $blue));
+        $alpha = max(0, min(127, $alpha));
 
         $width = max(1, $width);
         $height = max(1, $height);
@@ -125,9 +187,9 @@ class GDWrapper implements GDWrapperInterface
         }
 
         $color
-            = (int)$alpha == 0
-            ? imagecolorallocate($target->data, (int)$red, (int)$green, (int)$blue)
-            : imagecolorallocatealpha($target->data, (int)$red, (int)$green, (int)$blue, (int)$alpha);
+            = $alpha == 0
+            ? imagecolorallocate($target->data, $red, $green, $blue)
+            : imagecolorallocatealpha($target->data, $red, $green, $blue, $alpha);
 
         imagefill($target->data, 0, 0, $color);
 
@@ -626,6 +688,42 @@ class GDWrapper implements GDWrapperInterface
             'width'     =>  max(1, (int)$new_width),
             'height'    =>  max(1, (int)$new_height)
         ];
+    }
+
+    private static function parseInt($value): ?int
+    {
+        if (is_int($value)) {
+            return $value;
+        }
+
+        if (is_float($value) && floor($value) == $value) {
+            return (int)$value;
+        }
+
+        if (is_string($value) && preg_match('/^-?\d+$/', trim($value)) === 1) {
+            return (int)trim($value);
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array{0: int, 1: int}|null
+     */
+    private static function parseIntPair(array $pair): ?array
+    {
+        if (!array_key_exists(0, $pair) || !array_key_exists(1, $pair)) {
+            return null;
+        }
+
+        $first = self::parseInt($pair[0]);
+        $second = self::parseInt($pair[1]);
+
+        if ($first === null || $second === null) {
+            return null;
+        }
+
+        return [ $first, $second ];
     }
 
     private static function hasAlpha(GDImageInfo $image): bool

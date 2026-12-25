@@ -17,6 +17,7 @@ class GDWrapperTest extends TestCase
     private static string $png;
     private static string $webp;
     private static string $watermark;
+    private static string $transparentPng;
 
     public static function setUpBeforeClass(): void
     {
@@ -27,11 +28,24 @@ class GDWrapperTest extends TestCase
         self::$png = self::$dir . '/source.png';
         self::$webp = self::$dir . '/source.webp';
         self::$watermark = self::$dir . '/watermark.png';
+        self::$transparentPng = self::$dir . '/transparent.png';
 
         self::createImage(self::$jpeg, 400, 300, 'jpeg');
         self::createImage(self::$png, 400, 300, 'png');
         self::createImage(self::$webp, 400, 300, 'webp');
         self::createImage(self::$watermark, 40, 40, 'png');
+        self::createTransparentPng(self::$transparentPng, 40, 40);
+    }
+
+    private static function createTransparentPng(string $filename, int $width, int $height): void
+    {
+        $image = imagecreatetruecolor($width, $height);
+        imagealphablending($image, false);
+        imagesavealpha($image, true);
+        imagefill($image, 0, 0, imagecolorallocatealpha($image, 0, 0, 0, 127));
+        imagefilledrectangle($image, 10, 10, 29, 29, imagecolorallocatealpha($image, 255, 0, 0, 0));
+        imagepng($image, $filename);
+        imagedestroy($image);
     }
 
     public static function tearDownAfterClass(): void
@@ -170,6 +184,45 @@ class GDWrapperTest extends TestCase
         self::assertTrue($result->isValid());
         self::assertSame(100, $result->width);
         self::assertSame(100, $result->height);
+    }
+
+    public function testCropImagePreservesAlpha(): void
+    {
+        $target = self::$dir . '/crop_alpha.png';
+        $result = GDWrapper::cropImage(self::$transparentPng, $target, [ 0, 0 ], [ 40, 40 ], [ 40, 40 ], 90);
+
+        self::assertTrue($result->isValid());
+        self::assertSame(40, $result->width);
+        self::assertSame(40, $result->height);
+
+        $image = imagecreatefrompng($target);
+        $corner = imagecolorsforindex($image, imagecolorat($image, 0, 0));
+        $center = imagecolorsforindex($image, imagecolorat($image, 20, 20));
+
+        self::assertSame(127, $corner['alpha']);
+        self::assertSame(0, $center['alpha']);
+        imagedestroy($image);
+    }
+
+    public function testCropImageRejectsInvalidParams(): void
+    {
+        $cases = [
+            'missing keys' => [ [ 'x' => 1, 'y' => 1 ], [ 10, 10 ], [ 10, 10 ] ],
+            'non-numeric' => [ [ 'a', 'b' ], [ 10, 10 ], [ 10, 10 ] ],
+            'negative coords' => [ [ -1, 0 ], [ 10, 10 ], [ 10, 10 ] ],
+            'zero dest' => [ [ 0, 0 ], [ 0, 10 ], [ 10, 10 ] ],
+            'zero source' => [ [ 0, 0 ], [ 10, 10 ], [ 10, 0 ] ],
+            'out of bounds' => [ [ 350, 250 ], [ 100, 100 ], [ 100, 100 ] ],
+        ];
+
+        foreach ($cases as $name => $params) {
+            $target = self::$dir . '/crop_invalid_' . md5($name) . '.jpg';
+            $result = GDWrapper::cropImage(self::$jpeg, $target, $params[0], $params[1], $params[2]);
+
+            self::assertTrue($result->isError(), $name);
+            self::assertNotSame('', $result->getError(), $name);
+            self::assertFileDoesNotExist($target, $name);
+        }
     }
 
     public function testFlipWithTarget(): void
@@ -335,6 +388,49 @@ class GDWrapperTest extends TestCase
         self::assertSame(120, $result->width);
         self::assertSame(80, $result->height);
         self::assertFileExists($target);
+
+        $image = imagecreatefrompng($target);
+        $pixel = imagecolorsforindex($image, imagecolorat($image, 10, 10));
+        self::assertSame(255, $pixel['red']);
+        self::assertSame(0, $pixel['green']);
+        self::assertSame(0, $pixel['blue']);
+        self::assertSame(0, $pixel['alpha']);
+        imagedestroy($image);
+    }
+
+    public function testImageFillColorClampsValues(): void
+    {
+        $target = self::$dir . '/filled_clamped.png';
+        $result = GDWrapper::imageFillColor($target, 20, 20, [ 300, -5, 0, 200 ], 90);
+
+        self::assertTrue($result->isValid());
+
+        $image = imagecreatefrompng($target);
+        $pixel = imagecolorsforindex($image, imagecolorat($image, 5, 5));
+        self::assertSame(255, $pixel['red']);
+        self::assertSame(0, $pixel['green']);
+        self::assertSame(0, $pixel['blue']);
+        self::assertSame(127, $pixel['alpha']);
+        imagedestroy($image);
+    }
+
+    public function testImageFillColorRejectsInvalidColor(): void
+    {
+        $cases = [
+            'associative' => [ 'r' => 255 ],
+            'too many' => [ 1, 2, 3, 4, 5 ],
+            'non-numeric' => [ 'a', 0, 0 ],
+            'empty' => [],
+        ];
+
+        foreach ($cases as $name => $color) {
+            $target = self::$dir . '/filled_invalid_' . md5($name) . '.png';
+            $result = GDWrapper::imageFillColor($target, 10, 10, $color);
+
+            self::assertTrue($result->isError(), $name);
+            self::assertNotSame('', $result->getError(), $name);
+            self::assertFileDoesNotExist($target, $name);
+        }
     }
 
     public function testWebpQuality(): void
